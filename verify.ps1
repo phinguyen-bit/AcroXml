@@ -47,37 +47,87 @@ function Compare-Export([string]$a, [string]$b) {
     $right = [IO.File]::ReadAllText($b) -creplace $id,''
     if ($left -cne $right) {throw 'XML differs outside xmpMM:InstanceID.'}
 }
-if (-not ('AcroXmlTestWindows' -as [type])) {
+if (!('AcroXmlWindowMonitor' -as [type])) {
     Add-Type -TypeDefinition @'
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 
-public static class AcroXmlTestWindows
+public sealed class AcroXmlWindowMonitor : IDisposable
 {
     delegate bool Visit(IntPtr window, IntPtr arg);
     [DllImport("user32.dll")] static extern bool EnumWindows(Visit visit, IntPtr arg);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr window);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out int pid);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr window, StringBuilder text, int count);
 
-    public static List<IntPtr> Progress()
+    static Dictionary<IntPtr, string> Snapshot()
     {
-        var handles = new List<IntPtr>();
-        var title = new StringBuilder(64);
+        var result = new Dictionary<IntPtr, string>();
+        var title = new StringBuilder(512);
+        var foreground = GetForegroundWindow();
         if (!EnumWindows(delegate(IntPtr window, IntPtr arg) {
-            if (!IsWindowVisible(window) || GetWindowText(window, title, title.Capacity) == 0 || title.ToString() != "Progress") return true;
+            if (!IsWindowVisible(window)) return true;
             int pid;
             GetWindowThreadProcessId(window, out pid);
             try {
-                using (var process = Process.GetProcessById(pid))
-                    if (process.ProcessName.Equals("Acrobat", StringComparison.OrdinalIgnoreCase)) handles.Add(window);
-            } catch (ArgumentException) { }
+                using (var process = Process.GetProcessById(pid)) {
+                    if (!process.ProcessName.Equals("Acrobat", StringComparison.OrdinalIgnoreCase)
+                        && !process.ProcessName.Equals("AcroXml", StringComparison.OrdinalIgnoreCase)) return true;
+                }
+            } catch (ArgumentException) { return true; }
+            GetWindowText(window, title, title.Capacity);
+            result.Add(window, pid + ":" + IsIconic(window) + ":" + (window == foreground) + ":" + title);
             return true;
         }, IntPtr.Zero)) throw new InvalidOperationException("Cannot enumerate desktop windows.");
-        return handles;
+        return result;
+    }
+
+    readonly Dictionary<IntPtr, string> original = Snapshot();
+    readonly ManualResetEvent stop = new ManualResetEvent(false);
+    readonly Thread thread;
+    public string Failure { get; private set; }
+
+    public AcroXmlWindowMonitor()
+    {
+        thread = new Thread(Observe) { IsBackground = true };
+        thread.Start();
+    }
+
+    void Observe()
+    {
+        try {
+            do {
+                var current = Snapshot();
+                foreach (var item in current) {
+                    string prior;
+                    if (!original.TryGetValue(item.Key, out prior)) {
+                        Failure = "Acrobat displayed a new window during export.";
+                        return;
+                    }
+                    if (prior != item.Value) {
+                        Failure = "An existing Acrobat window changed during export.";
+                        return;
+                    }
+                }
+                if (current.Count != original.Count) {
+                    Failure = "An existing Acrobat window disappeared during export.";
+                    return;
+                }
+            } while (!stop.WaitOne(10));
+        } catch (Exception e) { Failure = e.Message; }
+    }
+
+    public void Dispose()
+    {
+        stop.Set();
+        thread.Join();
+        stop.Dispose();
     }
 }
 '@
@@ -85,11 +135,19 @@ public static class AcroXmlTestWindows
 
 foreach ($suffix in @('', ' (2)')) {
     $file = Join-Path (Join-Path $folder ($stem + $suffix)) ($stem + '.xml')
-    $previous = [AcroXmlTestWindows]::Progress()
-    $result = & $exe --silent @formatArgs --out $folder $source | Out-String
-    if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $file)) {throw "Export failed: $result"}
-    $newProgress = @([AcroXmlTestWindows]::Progress() | Where-Object { !$previous.Contains($_) })
-    if ($newProgress.Count) {throw "Acrobat left $($newProgress.Count) new Progress window(s) after export."}
+    $monitor = [AcroXmlWindowMonitor]::new()
+    try {
+        $options = @()
+        if ($suffix) { $options = @("--silent") }
+        $result = & $exe @options @formatArgs --out $folder $source 2>&1 | Out-String
+        $exitCode = $LASTEXITCODE
+        Start-Sleep -Milliseconds 250
+    } finally {
+        $monitor.Dispose()
+    }
+    if ($monitor.Failure) { throw $monitor.Failure }
+    if ($exitCode -ne 0 -or !(Test-Path -LiteralPath $file)) {throw "Export failed: $result"}
+    Write-Output 'PASS Acrobat windows unchanged during export.'
     $xml = Read-AcrobatXml $file
     $sheets = $xml.GetElementsByTagName('Worksheet', $ss)
     $cells = $xml.GetElementsByTagName('Cell', $ss)
