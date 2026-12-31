@@ -3,9 +3,16 @@ param(
     [string]$ReferenceXml,
     [int]$ExpectedPages,
     [string]$FindText,
-    [string]$TestRoot = (Join-Path $PSScriptRoot 'XML_Output')
+    [string]$TestRoot = (Join-Path $PSScriptRoot 'XML_Output'),
+    [switch]$Tagged,
+    [int]$ExpectedSheets
 )
 $ErrorActionPreference = 'Stop'
+if ($ExpectedPages -and !$Tagged) {throw 'Use -Tagged with -ExpectedPages.'}
+if ($ExpectedSheets -and $Tagged) {throw '-ExpectedSheets requires Excel XML.'}
+$ss = 'urn:schemas-microsoft-com:office:spreadsheet'
+$formatArgs = @()
+if ($Tagged) { $formatArgs = @('--tagged') }
 $exe = Join-Path $PSScriptRoot 'AcroXml.exe'
 $source = (Get-Item -LiteralPath $Pdf).FullName
 $before = (Get-FileHash -LiteralPath $source).Hash
@@ -15,7 +22,19 @@ function Read-AcrobatXml([string]$path) {
     $doc = New-Object System.Xml.XmlDocument
     $doc.XmlResolver = $null
     $doc.Load($path)
-    if ($doc.FirstChild.Version -ne '1.0' -or $doc.DocumentElement.LocalName -ne 'TaggedPDF-doc') {throw "Invalid Acrobat XML 1.0: $path"}
+    if ($doc.FirstChild.Version -ne '1.0') {throw 'Missing XML declaration.'}
+    if (!$Tagged) {
+        $ns = [Xml.XmlNamespaceManager]::new($doc.NameTable)
+        $ns.AddNamespace('ss', $ss)
+        $sheets = $doc.SelectNodes('/ss:Workbook/ss:Worksheet', $ns)
+        if (!$sheets.Count) {throw 'Expected a Microsoft Excel XML workbook with worksheets.'}
+        if ($ExpectedSheets -and $sheets.Count -ne $ExpectedSheets) {throw 'Wrong worksheet count.'}
+        if (!$doc.SelectSingleNode('/ss:Workbook/ss:Worksheet/ss:Table/ss:Row/ss:Cell/ss:Data', $ns)) {
+            throw 'No Excel cell data found in the test document.'
+        }
+        return $doc
+    }
+    if ($doc.DocumentElement.LocalName -ne 'TaggedPDF-doc') {throw 'Expected tagged PDF XML.'}
     foreach ($image in $doc.SelectNodes('//ImageData[@src]')) {
         $file = Join-Path (Split-Path -Parent $path) ([uri]::UnescapeDataString($image.src))
         if (!(Test-Path -LiteralPath $file -PathType Leaf)) {throw "Missing image: $file"}
@@ -67,11 +86,13 @@ public static class AcroXmlTestWindows
 foreach ($suffix in @('', ' (2)')) {
     $file = Join-Path (Join-Path $folder ($stem + $suffix)) ($stem + '.xml')
     $previous = [AcroXmlTestWindows]::Progress()
-    $result = & $exe --silent --out $folder $source | Out-String
+    $result = & $exe --silent @formatArgs --out $folder $source | Out-String
     if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $file)) {throw "Export failed: $result"}
     $newProgress = @([AcroXmlTestWindows]::Progress() | Where-Object { !$previous.Contains($_) })
     if ($newProgress.Count) {throw "Acrobat left $($newProgress.Count) new Progress window(s) after export."}
     $xml = Read-AcrobatXml $file
+    $sheets = $xml.GetElementsByTagName('Worksheet', $ss)
+    $cells = $xml.GetElementsByTagName('Cell', $ss)
     $pages = $xml.GetElementsByTagName('Page')
     if ($ExpectedPages -and $pages.Count -ne $ExpectedPages) {throw 'Wrong page count.'}
     if ($FindText -and !$xml.DocumentElement.InnerText.Contains($FindText)) {throw 'Text missing.'}
@@ -83,10 +104,14 @@ foreach ($suffix in @('', ' (2)')) {
         if ((Get-FileHash -LiteralPath $first).Hash -ne $hash) {throw 'Previous XML changed.'}
         Compare-Export $first $file
     }
+    if (!$Tagged) {
+        Write-Output ("PASS {0} | newProgress=0, Worksheet={1}, Cell={2}" -f $file,$sheets.Count,$cells.Count)
+        continue
+    }
     Write-Output ("PASS {0} | newProgress=0, Page={1}, Table={2}, ImageData={3}" -f $file,$pages.Count,$xml.GetElementsByTagName('Table').Count,$xml.GetElementsByTagName('ImageData').Count)
 }
 if ((Get-FileHash -LiteralPath $source).Hash -ne $before) {throw 'PDF changed.'}
 $missing = Join-Path $folder 'missing.pdf'
-& $exe --silent --out $folder $missing 2>&1 | Out-Null
+& $exe --silent @formatArgs --out $folder $missing 2>&1 | Out-Null
 if ($LASTEXITCODE -ne 1 -or (Test-Path -LiteralPath (Join-Path $folder 'missing'))) {throw 'Missing input accepted.'}
 Write-Output "PASS source SHA256 $before, repeat export and missing file"
