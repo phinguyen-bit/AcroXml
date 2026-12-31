@@ -2,7 +2,9 @@
 
 Export PDF tables to **Microsoft Excel XML** on 64-bit Windows using Adobe Acrobat. Each PDF produces one `.xml` workbook that opens in Microsoft Excel.
 
-[User guide](GUIDE.txt)
+**[Download AcroXml.zip](https://github.com/phinguyen-bit/AcroXml/releases/latest/download/AcroXml.zip)** | [Download AcroXml.exe](https://github.com/phinguyen-bit/AcroXml/releases/latest/download/AcroXml.exe) | [User guide](GUIDE.txt)
+
+AcroXml runs each export on a private Windows desktop so Acrobat windows and progress dialogs stay off your screen. It skips a PDF if a document with the same name is already open in Acrobat.
 
 ## Export your first workbook
 
