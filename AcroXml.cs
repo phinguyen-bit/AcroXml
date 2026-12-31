@@ -18,11 +18,11 @@ internal sealed class ExportJob
         source = Path.GetFullPath(input);
         root = Path.GetFullPath(output);
         if (root.StartsWith(@"\\") || new DriveInfo(Path.GetPathRoot(root)).DriveType == DriveType.Network)
-            throw new IOException("Hãy chọn thư mục đầu ra trên ổ đĩa cục bộ bằng --out.");
+            throw new IOException("Use --out to choose a folder on a local drive.");
         stem = Path.GetFileNameWithoutExtension(source);
         if (!String.Equals(Path.GetExtension(source), ".pdf", StringComparison.OrdinalIgnoreCase)
             || String.IsNullOrEmpty(stem) || stem != stem.TrimEnd('.', ' ') || stem.Contains(":"))
-            throw new IOException("Tên tệp PDF không hợp lệ.");
+            throw new IOException("Invalid PDF file name.");
         jobId = id.ToString("N");
         stage = Path.Combine(root, ".acroxml-" + jobId);
     }
@@ -30,7 +30,7 @@ internal sealed class ExportJob
     int CheckOpenDocuments(dynamic app)
     {
         int count = app.GetNumAVDocs();
-        const string unknown = "Không xác định được các PDF đang mở trong Acrobat.";
+        const string unknown = "AcroXml could not identify the PDFs open in Acrobat.";
         if (count < 0) throw new IOException(unknown);
         for (int i = 0; i < count; i++)
         {
@@ -45,7 +45,7 @@ internal sealed class ExportJob
                     string name = pdf.GetFileName();
                     if (String.IsNullOrWhiteSpace(name)) throw new IOException(unknown);
                     if (String.Equals(Path.GetFileName(name), Path.GetFileName(source), StringComparison.OrdinalIgnoreCase))
-                        throw new IOException("Acrobat đang mở một PDF cùng tên. AcroXml bỏ qua tệp này.");
+                        throw new IOException("AcroXml skipped this file because Acrobat already has a PDF with the same name open.");
                 }
                 finally { Marshal.ReleaseComObject(pdf); }
             }
@@ -57,11 +57,11 @@ internal sealed class ExportJob
     static void SaveXml(dynamic view, string path)
     {
         dynamic pdf = view.GetPDDoc();
-        if (pdf == null) throw new IOException("Acrobat không cung cấp tài liệu PDF.");
+        if (pdf == null) throw new IOException("Acrobat could not provide access to the PDF.");
         try
         {
             object js = pdf.GetJSObject();
-            if (js == null) throw new IOException("Acrobat không cung cấp giao diện JavaScript.");
+            if (js == null) throw new IOException("The Acrobat JavaScript interface is unavailable.");
             try
             {
                 js.GetType().InvokeMember("saveAs", BindingFlags.InvokeMethod, null, js,
@@ -76,7 +76,7 @@ internal sealed class ExportJob
     {
         Type appType = Type.GetTypeFromProgID("AcroExch.App");
         Type viewType = Type.GetTypeFromProgID("AcroExch.AVDoc");
-        if (appType == null || viewType == null) throw new InvalidOperationException("Không tìm thấy Adobe Acrobat.");
+        if (appType == null || viewType == null) throw new InvalidOperationException("AcroXml could not find Adobe Acrobat.");
         dynamic app = Activator.CreateInstance(appType);
         try
         {
@@ -85,13 +85,13 @@ internal sealed class ExportJob
             dynamic view = Activator.CreateInstance(viewType);
             try
             {
-                if (!Convert.ToBoolean(view.Open(source, ""))) throw new IOException("Acrobat không mở được PDF.");
+                if (!Convert.ToBoolean(view.Open(source, ""))) throw new IOException("Acrobat could not open the PDF.");
                 if (app.GetNumAVDocs() != before + 1)
-                    throw new IOException("Không xác định được cửa sổ PDF mới. AcroXml giữ nguyên các tài liệu đang mở.");
+                    throw new IOException("AcroXml could not identify the new PDF window and left all documents open.");
                 try { SaveXml(view, path); }
                 finally
                 {
-                    if (!Convert.ToBoolean(view.Close(1))) throw new IOException("Acrobat không đóng được PDF vừa xuất.");
+                    if (!Convert.ToBoolean(view.Close(1))) throw new IOException("Acrobat could not close the PDF after export.");
                 }
             }
             finally { Marshal.ReleaseComObject(view); }
@@ -101,19 +101,19 @@ internal sealed class ExportJob
 
     void WriteXml()
     {
-        if (!File.Exists(source)) throw new FileNotFoundException("Không tìm thấy PDF hoặc không có quyền đọc.");
-        if (Directory.Exists(stage) || File.Exists(stage)) throw new IOException("Thư mục tạm đã tồn tại.");
+        if (!File.Exists(source)) throw new FileNotFoundException("The PDF is missing or you do not have permission to read it.");
+        if (Directory.Exists(stage) || File.Exists(stage)) throw new IOException("The temporary folder already exists.");
         string xml = Path.Combine(stage, XmlName);
         string path = "/" + xml[0] + xml.Substring(2).Replace('\\', '/');
         ExportWithAcrobat(path);
 
         if (!File.Exists(xml))
-            throw new IOException("Acrobat không tạo XML. Hãy kiểm tra quyền xuất XML 1.0 và bản quyền Acrobat.");
+            throw new IOException("Acrobat did not create an XML file. Check your Acrobat license and XML 1.0 export permissions.");
         var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Ignore, XmlResolver = null };
         using (var reader = XmlReader.Create(xml, settings))
         {
             if (!reader.Read() || reader.NodeType != XmlNodeType.XmlDeclaration || reader["version"] != "1.0")
-                throw new InvalidDataException("Tệp xuất thiếu khai báo XML 1.0.");
+                throw new InvalidDataException("The exported file is missing the XML 1.0 declaration.");
             while (reader.Read()) { }
         }
     }
@@ -135,12 +135,12 @@ internal sealed class ExportJob
                 try { process.Kill(); }
                 catch (InvalidOperationException) { }
                 catch (System.ComponentModel.Win32Exception) { }
-                throw new TimeoutException("Đã dừng lượt xuất sau 120 giây. Kiểm tra Acrobat và thư mục " + stage);
+                throw new TimeoutException("Export timed out after 120 seconds. Check Acrobat and the temporary folder at " + stage);
             }
             if (process.ExitCode != 0)
             {
                 string detail = message.Wait(1000) ? message.Result.Trim() : "";
-                throw new IOException(detail.Length == 0 ? "Acrobat không hoàn tất việc xuất XML." : detail);
+                throw new IOException(detail.Length == 0 ? "Acrobat did not finish exporting the XML file." : detail);
             }
         }
         for (int n = 1; ; n++)
@@ -191,7 +191,7 @@ internal sealed class ExportJob
         {
             Application.EnableVisualStyles();
             using (var dialog = new OpenFileDialog {
-                Multiselect = true, Filter = "Tệp PDF (*.pdf)|*.pdf", Title = "Chọn PDF để xuất XML 1.0 bằng Acrobat"
+                Multiselect = true, Filter = "PDF files (*.pdf)|*.pdf", Title = "Select PDFs to export as XML 1.0 with Acrobat"
             })
             {
                 if (dialog.ShowDialog() != DialogResult.OK) return 0;
@@ -205,7 +205,7 @@ internal sealed class ExportJob
         }
         if (index == args.Length || String.IsNullOrWhiteSpace(output))
         {
-            const string usage = "AcroXml.exe [--silent] [--out thu_muc] tep.pdf ...";
+            const string usage = "AcroXml.exe [--silent] [--out folder] file.pdf ...";
             if (silent) WriteLine(Console.OpenStandardError(), usage);
             else MessageBox.Show(usage, "AcroXml");
             return 2;
@@ -228,9 +228,9 @@ internal sealed class ExportJob
         }
         else
         {
-            string summary = "Đã xuất " + saved.Count + " tệp XML 1.0.";
+            string summary = "XML 1.0 files exported: " + saved.Count + ".";
             if (saved.Count > 0) summary += "\n" + String.Join("\n", saved.GetRange(0, Math.Min(4, saved.Count)));
-            if (errors.Count > 0) summary += "\n\nLỗi (" + errors.Count + ")\n" +
+            if (errors.Count > 0) summary += "\n\nErrors (" + errors.Count + ")\n" +
                 String.Join("\n", errors.GetRange(0, Math.Min(4, errors.Count)));
             MessageBox.Show(summary, "AcroXml", MessageBoxButtons.OK,
                 errors.Count == 0 ? MessageBoxIcon.Information : MessageBoxIcon.Warning);

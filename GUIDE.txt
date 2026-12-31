@@ -1,0 +1,73 @@
+AcroXml for Windows
+
+Export PDFs to XML 1.0 with Adobe Acrobat
+
+1. Extract the ZIP to a local folder where you can write files.
+2. Double-click AcroXml.exe and select one or more PDFs. You can also drag
+   PDF files onto AcroXml.exe.
+3. Open XML_Output next to AcroXml.exe. For A.pdf, the XML file is at
+   XML_Output\A\A.xml.
+4. If Acrobat creates an images folder, keep it beside the XML file when
+   you move the results.
+
+Exporting A.pdf again creates A (2)\A.xml and preserves the earlier export.
+For a network PDF, use its original UNC path, such as \\server\share\Job\A.pdf.
+Only export files you have permission to use. Protect the XML and images
+as you would the original PDF.
+
+Requirements
+
+Use 64-bit Windows with .NET Framework 4.8 and an activated installation
+of Adobe Acrobat that supports XML 1.0 export. Acrobat Reader alone is
+insufficient. AcroXml uses the installed Acrobat converter and does not
+perform separate OCR.
+
+Working with open PDFs
+
+AcroXml opens each PDF through Adobe's AVDoc interface. It requests closure
+only for the document it opened. If Acrobat already has a PDF with the same
+file name open, AcroXml skips that file and reports an error, even when the
+two PDFs are in different folders.
+
+If AcroXml cannot identify the new PDF window, it leaves the documents open
+for you to check. It does not dismiss progress dialogs from other tasks or
+earlier sessions.
+
+If an export takes longer than 120 seconds, AcroXml stops the batch.
+Check Acrobat for prompts. After a failed export, a temporary folder named
+.acroxml-... may contain partial results.
+
+Run from Command Prompt
+
+start "" /wait AcroXml.exe --silent --out "C:\XML" "\\server\share\Job\A.pdf" "C:\Job\B.pdf"
+echo %ERRORLEVEL%
+
+--silent suppresses AcroXml dialogs. Acrobat may still ask you to sign in
+or confirm an action.
+--out accepts a local folder. Omit it to use XML_Output next to the EXE.
+
+When redirected, standard output lists one XML path per successful export.
+Standard error lists any failures. Both streams use UTF-8.
+
+Exit codes
+  0  Success or file selection canceled
+  1  At least one file failed or was skipped
+  2  Missing arguments
+
+Build and test in PowerShell 7
+
+Run these commands from the source folder with a PDF you can export.
+
+.\build.ps1
+.\verify.ps1 -Pdf "C:\Job\A.pdf"
+
+The test exports the PDF twice, compares the XML, checks image links,
+and verifies that the PDF hash stays the same. It also checks for new
+Acrobat windows titled Progress after each export.
+
+The comparison ignores the UUID in xmpMM:InstanceID without modifying
+the exported files. Other changing metadata can cause a mismatch.
+
+Use -ReferenceXml to compare against an existing XML file.
+Use -FindText to check for a specific string.
+Use -ExpectedPages only if the XML has a Page element for every PDF page.
