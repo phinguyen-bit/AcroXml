@@ -1,0 +1,42 @@
+﻿Xuất PDF thành XML 1.0 bằng Adobe Acrobat
+
+1. Giải nén gói vào thư mục cục bộ có quyền ghi trên Windows 64 bit.
+2. Nhấp đúp AcroXml.exe rồi chọn một hoặc nhiều PDF. Bạn cũng có thể kéo các tệp thả lên AcroXml.exe.
+3. Mở thư mục XML_Output cạnh AcroXml.exe. Với A.pdf, kết quả là XML_Output\A\A.xml.
+4. Nếu có thư mục images, giữ thư mục này cạnh tệp XML khi di chuyển kết quả.
+
+Lần xuất tiếp theo dùng A (2)\A.xml. Chương trình giữ nguyên các lần xuất trước.
+AcroXml mở từng PDF bằng AVDoc của Adobe và chỉ đóng tài liệu do lượt xuất đó mở.
+Nếu Acrobat đang mở một PDF cùng tên, AcroXml bỏ qua tệp cần xuất và báo lỗi, kể cả khi đường dẫn khác nhau.
+Khi số tài liệu đang mở thay đổi bất thường, AcroXml dừng lượt đó và giữ nguyên cửa sổ để bạn kiểm tra.
+AcroXml không đóng hộp Progress còn sót từ phiên trước hoặc của tác vụ khác.
+Với PDF trên máy chủ, dùng đường dẫn UNC gốc, ví dụ \\server\share\Job\A.pdf.
+Chỉ dùng với tài liệu bạn được phép xuất. Lưu XML và ảnh ở nơi phù hợp với quyền truy cập của tài liệu.
+
+Máy cần Adobe Acrobat có chức năng xuất XML 1.0 và đã kích hoạt. Đã thử trên Acrobat Pro 26.3.22210.0.
+Chỉ cài Reader thì chưa đủ. EXE dùng .NET Framework trên Windows. Không cần cài REA để chạy.
+Acrobat quyết định cấu trúc, nội dung và hình ảnh. Chương trình không chạy OCR riêng.
+Nếu Acrobat không phản hồi sau 120 giây cho một tệp, chương trình dừng lô.
+Kiểm tra hộp thoại của Acrobat. Nếu xuất lỗi, thư mục .acroxml-... có thể chứa dữ liệu xuất dở.
+
+Gọi từ Command Prompt
+
+start "" /wait AcroXml.exe --silent --out "C:\XML" "\\server\share\Job\A.pdf" "C:\Job\B.pdf"
+echo %ERRORLEVEL%
+
+--silent tắt thông báo của AcroXml. Acrobat vẫn có thể yêu cầu đăng nhập hoặc xác nhận.
+--out chỉ nhận thư mục cục bộ. Bỏ tùy chọn này để dùng XML_Output.
+Khi chuyển hướng đầu ra, mỗi dòng stdout là một đường dẫn XML. stderr chứa lỗi. Cả hai dùng UTF-8.
+Mã 0 báo thành công, 1 báo lỗi xuất, 2 báo thiếu tham số.
+
+Biên dịch và kiểm tra trong PowerShell 7
+
+.\build.ps1
+.\verify.ps1 -Pdf "C:\Job\A.pdf"
+
+verify.ps1 xuất hai lần trong thư mục mới, so sánh XML, kiểm tra liên kết ảnh và mã băm PDF.
+Sau mỗi lần xuất, tập lệnh kiểm tra xem Acrobat còn hiển thị hộp Progress mới hay không.
+Khi so sánh, tập lệnh bỏ qua UUID trong xmpMM:InstanceID. Tập lệnh không sửa tệp XML.
+Nếu Acrobat tạo thêm siêu dữ liệu thay đổi trong mỗi lần xuất, phép so sánh có thể báo khác.
+Dùng -ReferenceXml để đối chiếu với bản xuất chuẩn. Dùng -FindText để kiểm tra một chuỗi.
+Chỉ dùng -ExpectedPages khi XML có thẻ Page cho từng trang. Một số PDF xuất ra cấu trúc khác.

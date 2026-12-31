@@ -1,0 +1,6 @@
+AcroXml.exe
+XML_Output/
+*.pdf
+*.xml
+*.zip
+.acroxml-*/
