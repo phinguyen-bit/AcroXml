@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -10,11 +10,20 @@ using System.Xml;
 
 internal sealed class ExportJob
 {
+    enum ExportFormat { ExcelXml, TaggedPdf }
+
+    readonly ExportFormat format;
     readonly string source, root, stage, stem, jobId;
     string XmlName { get { return stem + ".xml"; } }
 
-    ExportJob(string input, string output, Guid id)
+    static string FormatName(ExportFormat format)
     {
+        return format == ExportFormat.ExcelXml ? "Microsoft Excel XML" : "tagged PDF XML";
+    }
+
+    ExportJob(string input, string output, Guid id, ExportFormat format)
+    {
+        this.format = format;
         source = Path.GetFullPath(input);
         root = Path.GetFullPath(output);
         if (root.StartsWith(@"\\") || new DriveInfo(Path.GetPathRoot(root)).DriveType == DriveType.Network)
@@ -54,7 +63,7 @@ internal sealed class ExportJob
         return count;
     }
 
-    static void SaveXml(dynamic view, string path)
+    void SaveXml(dynamic view, string path)
     {
         dynamic pdf = view.GetPDDoc();
         if (pdf == null) throw new IOException("Acrobat could not provide access to the PDF.");
@@ -64,8 +73,10 @@ internal sealed class ExportJob
             if (js == null) throw new IOException("The Acrobat JavaScript interface is unavailable.");
             try
             {
+                string converter = format == ExportFormat.ExcelXml
+                    ? "com.adobe.acrobat.spreadsheet" : "com.adobe.acrobat.xml-1-00";
                 js.GetType().InvokeMember("saveAs", BindingFlags.InvokeMethod, null, js,
-                    new object[] { path, "com.adobe.acrobat.xml-1-00" });
+                    new object[] { path, converter });
             }
             finally { Marshal.ReleaseComObject(js); }
         }
@@ -108,19 +119,49 @@ internal sealed class ExportJob
         ExportWithAcrobat(path);
 
         if (!File.Exists(xml))
-            throw new IOException("Acrobat did not create an XML file. Check your Acrobat license and XML 1.0 export permissions.");
+            throw new IOException("Acrobat did not create the file. Check your Acrobat license and support for " + FormatName(format) + " export.");
+        ValidateXml(xml, format);
+    }
+
+    static void ValidateXml(string xml, ExportFormat format)
+    {
         var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Ignore, XmlResolver = null };
         using (var reader = XmlReader.Create(xml, settings))
         {
             if (!reader.Read() || reader.NodeType != XmlNodeType.XmlDeclaration || reader["version"] != "1.0")
                 throw new InvalidDataException("The exported file is missing the XML 1.0 declaration.");
-            while (reader.Read()) { }
+            reader.MoveToContent();
+            if (format == ExportFormat.ExcelXml)
+            {
+                const string ns = "urn:schemas-microsoft-com:office:spreadsheet";
+                if (!reader.IsStartElement("Workbook", ns))
+                    throw new InvalidDataException("Expected a Microsoft Excel XML workbook.");
+                string[] path = { "Workbook", "Worksheet", "Table", "Row", "Cell", "Data" };
+                bool[] matches = new bool[path.Length];
+                matches[0] = true; // Workbook was checked above.
+                bool foundData = false;
+                while (reader.Read())
+                {
+                    if (reader.NodeType != XmlNodeType.Element || reader.Depth >= path.Length) continue;
+                    int depth = reader.Depth;
+                    matches[depth] = matches[depth - 1] && reader.IsStartElement(path[depth], ns);
+                    if (depth == path.Length - 1 && matches[depth]) foundData = true;
+                }
+                if (!foundData) throw new InvalidDataException("Acrobat found no cell data. Check that the PDF contains a readable table.");
+            }
+            else
+            {
+                if (!reader.IsStartElement("TaggedPDF-doc", ""))
+                    throw new InvalidDataException("Expected tagged PDF XML.");
+                while (reader.Read()) { }
+            }
         }
     }
 
     string Run()
     {
-        var start = new ProcessStartInfo(Application.ExecutablePath, "--worker") {
+        string arguments = format == ExportFormat.TaggedPdf ? "--worker --tagged" : "--worker";
+        var start = new ProcessStartInfo(Application.ExecutablePath, arguments) {
             UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardError = true, StandardErrorEncoding = Encoding.UTF8
         };
@@ -161,7 +202,7 @@ internal sealed class ExportJob
         using (var writer = new StreamWriter(stream, new UTF8Encoding(false))) writer.WriteLine(text);
     }
 
-    static int Worker()
+    static int Worker(ExportFormat format)
     {
         Guid id;
         string input = Environment.GetEnvironmentVariable("ACROXML_SOURCE");
@@ -170,7 +211,7 @@ internal sealed class ExportJob
             || !Guid.TryParseExact(Environment.GetEnvironmentVariable("ACROXML_JOB"), "N", out id)) return 2;
         try
         {
-            new ExportJob(input, root, id).WriteXml();
+            new ExportJob(input, root, id, format).WriteXml();
             return 0;
         }
         catch (Exception ex)
@@ -183,29 +224,41 @@ internal sealed class ExportJob
     [STAThread]
     static int Main(string[] args)
     {
-        if (args.Length == 1 && args[0] == "--worker") return Worker();
-        bool silent = args.Length > 0 && args[0] == "--silent";
-        int index = silent ? 1 : 0;
+        if (args.Length > 0 && args[0] == "--worker")
+        {
+            if (args.Length == 1) return Worker(ExportFormat.ExcelXml);
+            if (args.Length == 2 && args[1] == "--tagged") return Worker(ExportFormat.TaggedPdf);
+            return 2;
+        }
+        var format = ExportFormat.ExcelXml;
+        bool silent = false;
+        int index = 0;
         string output = Path.Combine(Application.StartupPath, "XML_Output");
         if (args.Length == 0)
         {
             Application.EnableVisualStyles();
             using (var dialog = new OpenFileDialog {
-                Multiselect = true, Filter = "PDF files (*.pdf)|*.pdf", Title = "Select PDFs to export as XML 1.0 with Acrobat"
+                Multiselect = true, Filter = "PDF files (*.pdf)|*.pdf", Title = "Select PDFs to export as Microsoft Excel XML"
             })
             {
                 if (dialog.ShowDialog() != DialogResult.OK) return 0;
                 args = dialog.FileNames;
             }
         }
-        if (index < args.Length && args[index] == "--out")
+        for (; index < args.Length; index++)
         {
-            index++;
-            if (index < args.Length) output = args[index++];
+            if (args[index] == "--silent") silent = true;
+            else if (args[index] == "--tagged") format = ExportFormat.TaggedPdf;
+            else if (args[index] == "--out")
+            {
+                if (index + 1 == args.Length || args[index + 1].StartsWith("--")) output = null;
+                else output = args[++index];
+            }
+            else break;
         }
         if (index == args.Length || String.IsNullOrWhiteSpace(output))
         {
-            const string usage = "AcroXml.exe [--silent] [--out folder] file.pdf ...";
+            const string usage = "AcroXml.exe [--silent] [--tagged] [--out folder] file.pdf ...";
             if (silent) WriteLine(Console.OpenStandardError(), usage);
             else MessageBox.Show(usage, "AcroXml");
             return 2;
@@ -214,7 +267,7 @@ internal sealed class ExportJob
         var errors = new List<string>();
         for (; index < args.Length; index++)
         {
-            try { saved.Add(new ExportJob(args[index], output, Guid.NewGuid()).Run()); }
+            try { saved.Add(new ExportJob(args[index], output, Guid.NewGuid(), format).Run()); }
             catch (Exception ex)
             {
                 errors.Add(args[index] + " | " + ex.Message);
@@ -228,7 +281,7 @@ internal sealed class ExportJob
         }
         else
         {
-            string summary = "XML 1.0 files exported: " + saved.Count + ".";
+            string summary = "Exported " + saved.Count + (saved.Count == 1 ? " file as " : " files as ") + FormatName(format) + ".";
             if (saved.Count > 0) summary += "\n" + String.Join("\n", saved.GetRange(0, Math.Min(4, saved.Count)));
             if (errors.Count > 0) summary += "\n\nErrors (" + errors.Count + ")\n" +
                 String.Join("\n", errors.GetRange(0, Math.Min(4, errors.Count)));

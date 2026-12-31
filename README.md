@@ -1,34 +1,46 @@
 # AcroXml
 
-Export one or more PDFs to XML 1.0 using Adobe Acrobat on Windows. Drag files onto the app, choose them in the file picker, or run a batch from the command line.
+Export PDF tables to **Microsoft Excel XML** on 64-bit Windows using Adobe Acrobat. Each PDF produces one `.xml` workbook that opens in Microsoft Excel.
 
-**[Download AcroXml.zip](https://github.com/phinguyen-bit/AcroXml/releases/latest/download/AcroXml.zip)** | [Download the EXE only](https://github.com/phinguyen-bit/AcroXml/releases/latest/download/AcroXml.exe) | [User guide](GUIDE.txt)
+**[Download AcroXml.zip](https://github.com/phinguyen-bit/AcroXml/releases/latest/download/AcroXml.zip)** | [Download AcroXml.exe](https://github.com/phinguyen-bit/AcroXml/releases/latest/download/AcroXml.exe) | [User guide](GUIDE.txt)
 
-## Requirements
+## Export your first workbook
 
-- 64-bit Windows with .NET Framework 4.8
-- An activated installation of Adobe Acrobat with XML 1.0 export enabled
-
-Acrobat Reader alone cannot run the export. AcroXml calls the installed Acrobat converter through COM. The download does not include Acrobat.
-
-## Export a PDF
+You need .NET Framework 4.8 and an activated copy of Adobe Acrobat with Microsoft Excel XML export enabled. Acrobat Reader alone cannot perform this conversion. Excel is optional for export.
 
 1. Extract the ZIP to a local folder where you can write files.
-2. Double-click `AcroXml.exe` to choose PDFs, or drag them onto the EXE.
-3. Open `XML_Output` next to the EXE. For example, `A.pdf` produces `XML_Output\A\A.xml`.
+2. Double-click `AcroXml.exe` and select one or more PDFs, or drag the PDFs onto the EXE.
+3. Open the result in Excel. For example, `A.pdf` produces `XML_Output\A\A.xml` next to the EXE.
 
-If you export the same file again, AcroXml saves the new copy in `A (2)`. If Acrobat creates an `images` folder, keep it beside the XML file when you move the results.
+A second export creates `A (2)\A.xml`, preserving the first copy. If another program opens XML files by default, use **File > Open** in Excel.
 
-AcroXml skips a PDF if Acrobat already has a document with the same file name open, even in a different folder. It uses `AVDoc` to open each PDF and requests closure only for the document it opened.
+## Upgrading from version 1
+
+**Version 2 changes the default XML format.** Existing scripts that parse `TaggedPDF-doc` must add `--tagged`. The file extension and output paths stay the same.
+
+| Option | Acrobat converter | XML root |
+| --- | --- | --- |
+| Default | Microsoft Excel XML (SpreadsheetML) | `Workbook` |
+| `--tagged` | Other Formats > XML 1.0 | `TaggedPDF-doc` |
+
+Excel XML stores worksheets, rows and cells in one file. Acrobat determines how it groups PDF content into tables. It may omit text or images outside tables. Check the workbook against the PDF before relying on the extracted data.
 
 ## Run from Command Prompt
+
+Export two PDFs to Excel XML in a local folder.
 
 ```bat
 start "" /wait AcroXml.exe --silent --out "C:\XML" "C:\PDF\A.pdf" "C:\PDF\B.pdf"
 echo %ERRORLEVEL%
 ```
 
-Use `--out` to choose a local output folder. Use `--silent` to suppress AcroXml dialogs. Acrobat may still prompt you. When redirected, standard output lists one exported XML path per line and standard error contains any errors. Both use UTF-8.
+For a program that still expects the version 1 XML structure, use this command.
+
+```bat
+start "" /wait AcroXml.exe --silent --tagged --out "C:\Tagged" "C:\PDF\A.pdf"
+```
+
+`--silent` suppresses AcroXml dialogs. Acrobat may still prompt you. When redirected, standard output lists one exported XML path per line and standard error reports failures. Both use UTF-8.
 
 | Exit code | Meaning |
 | --- | --- |
@@ -38,13 +50,12 @@ Use `--out` to choose a local output folder. Use `--silent` to suppress AcroXml 
 
 ## Build and test
 
-In PowerShell 7, run these commands from the source folder. Replace the example path with a PDF you have permission to export.
+Run the following commands from the source folder in PowerShell 7. Choose a PDF with a table you have permission to export.
 
 ```powershell
 .\build.ps1
 .\verify.ps1 -Pdf "C:\PDF\A.pdf"
+.\verify.ps1 -Pdf "C:\PDF\A.pdf" -Tagged
 ```
 
-The test exports the PDF twice, compares the XML, checks linked images, and verifies that the original PDF hash stays the same. It also checks for new Acrobat windows titled `Progress` after each export.
-
-Acrobat determines the XML structure and image output. AcroXml does not perform its own OCR. Store exported files in a location appropriate for the contents of the PDF.
+The test exports twice, checks the expected XML structure, compares the results and verifies the original PDF hash. It also checks for new Acrobat windows titled `Progress` after each export. See the [user guide](GUIDE.txt) for additional checks and limitations.
