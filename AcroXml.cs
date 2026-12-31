@@ -108,7 +108,7 @@ internal static class AcrobatDesktop
         try
         {
             ProcessInfo info;
-            if (!CreateProcess(exe, args, IntPtr.Zero, IntPtr.Zero, false, 0, IntPtr.Zero, null, ref startup, out info))
+            if (!CreateProcess(exe, args, IntPtr.Zero, IntPtr.Zero, false, 0, IntPtr.Zero, Path.GetDirectoryName(exe), ref startup, out info))
                 throw new Win32Exception();
             CloseHandle(info.thread);
             try
@@ -305,7 +305,7 @@ internal sealed class ExportJob
     void RunWorker(string arguments, int timeout)
     {
         var start = new ProcessStartInfo(Application.ExecutablePath, arguments) {
-            UseShellExecute = false, CreateNoWindow = true,
+            UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Application.StartupPath,
             RedirectStandardError = true, StandardErrorEncoding = Encoding.UTF8
         };
         start.EnvironmentVariables["ACROXML_SOURCE"] = source;
