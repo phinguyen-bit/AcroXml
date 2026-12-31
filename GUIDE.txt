@@ -32,15 +32,16 @@ would the source files.
 
 Open documents
 
-AcroXml opens each PDF through Adobe's AVDoc interface. It only requests
-closure of the document it opened. If Acrobat already has a PDF with the
-same name open, AcroXml skips that file, even if the folders differ.
+AcroXml checks open PDF names in a separate process and skips matches,
+even across folders. It runs each export on a private Windows desktop.
+It never switches desktops or asks your Acrobat session to close or hide.
+The separate Acrobat process may remain in Task Manager briefly after export.
 
-If AcroXml cannot identify the new PDF window, it leaves the documents open.
-It does not dismiss dialogs from earlier sessions or other Acrobat tasks.
-If an export takes longer than 120 seconds, AcroXml stops the batch.
-Check Acrobat for prompts. A folder named .acroxml-... may contain partial
-results after an error.
+Paths supplied by drag and drop or on the command line run silently.
+Double-clicking the EXE opens the file picker and reports any failures.
+A PDF that needs a password or another interactive prompt may time out.
+An export timeout stops the batch. Check the source manually in Acrobat
+before retrying. A .acroxml-... folder can contain partial output.
 
 Run from Command Prompt
 
@@ -49,7 +50,7 @@ echo %ERRORLEVEL%
 
 Place options before the PDF paths.
   --out folder    Use a local output folder. The default is XML_Output.
-  --silent        Suppress AcroXml dialogs. Acrobat may still show prompts.
+  --silent        Optional. Paths already run silently.
   --tagged        Select the previous Acrobat XML 1.0 format for programs
                   that read TaggedPDF-doc. Keep any images folder beside
                   the XML file when moving the results.
@@ -74,7 +75,7 @@ Build and test in PowerShell 7
 
 Choose a PDF containing a table. The test checks for worksheet cell data in
 Excel XML mode and checks linked images in tagged mode. It exports twice,
-compares the XML, checks for new Progress windows and verifies that the
+compares the XML, monitors Acrobat windows during export and verifies that the
 original PDF hash stays the same. The comparison ignores xmpMM:InstanceID.
 
 Use -ReferenceXml to compare against an export in the same format.

@@ -2,7 +2,7 @@
 
 Export PDF tables to **Microsoft Excel XML** on 64-bit Windows using Adobe Acrobat. Each PDF produces one `.xml` workbook that opens in Microsoft Excel.
 
-**[Download AcroXml.zip](https://github.com/phinguyen-bit/AcroXml/releases/latest/download/AcroXml.zip)** | [Download AcroXml.exe](https://github.com/phinguyen-bit/AcroXml/releases/latest/download/AcroXml.exe) | [User guide](GUIDE.txt)
+[User guide](GUIDE.txt)
 
 ## Export your first workbook
 
@@ -40,7 +40,7 @@ For a program that still expects the version 1 XML structure, use this command.
 start "" /wait AcroXml.exe --silent --tagged --out "C:\Tagged" "C:\PDF\A.pdf"
 ```
 
-`--silent` suppresses AcroXml dialogs. Acrobat may still prompt you. When redirected, standard output lists one exported XML path per line and standard error reports failures. Both use UTF-8.
+AcroXml exports on a private Windows desktop. It skips files whose names are already open in Acrobat. Drag and drop and command-line exports run silently. Existing scripts can keep `--silent`. A PDF that requires interaction may time out. When redirected, standard output lists one exported XML path per line and standard error reports failures. Both use UTF-8.
 
 | Exit code | Meaning |
 | --- | --- |
@@ -58,4 +58,4 @@ Run the following commands from the source folder in PowerShell 7. Choose a PDF 
 .\verify.ps1 -Pdf "C:\PDF\A.pdf" -Tagged
 ```
 
-The test exports twice, checks the expected XML structure, compares the results and verifies the original PDF hash. It also checks for new Acrobat windows titled `Progress` after each export. See the [user guide](GUIDE.txt) for additional checks and limitations.
+The test exports twice, checks the expected XML structure, compares the results and verifies the original PDF hash. It monitors Acrobat and AcroXml windows throughout both exports, with and without `--silent`. Leave open Acrobat windows unchanged during the test. See the [user guide](GUIDE.txt) for additional checks and limitations.
